@@ -1,0 +1,6 @@
+{
+  "name": "Wingo Control & Member Portal",
+  "description": "Real-time Wingo live signal portal with cloud-synced member access key management and master admin override controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

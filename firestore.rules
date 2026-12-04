@@ -1,0 +1,213 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'cusa53350@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidAccessKeyShape(data, keyId) {
+      return data.keys().hasAll([
+        'keyCode', 'label', 'active', 'durationLabel', 'expiresAtMs', 'createdAt', 'updatedAt', 'createdByUid'
+      ]) &&
+      data.keys().hasOnly([
+        'keyCode', 'label', 'active', 'durationLabel', 'expiresAtMs', 'createdAt', 'updatedAt', 'createdByUid'
+      ]) &&
+      data.keyCode is string &&
+      data.keyCode == keyId &&
+      data.keyCode.size() >= 8 &&
+      data.keyCode.size() <= 64 &&
+      data.keyCode.matches('^[A-Z0-9\\-]+$') &&
+      data.label is string &&
+      data.label.size() >= 1 &&
+      data.label.size() <= 80 &&
+      data.active is bool &&
+      data.durationLabel is string &&
+      data.durationLabel.size() >= 1 &&
+      data.durationLabel.size() <= 32 &&
+      (data.expiresAtMs is int || data.expiresAtMs is float) &&
+      data.expiresAtMs >= 0 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp &&
+      data.createdByUid is string &&
+      data.createdByUid.size() >= 1 &&
+      data.createdByUid.size() <= 128;
+    }
+
+    function isValidLiveStateShape(data) {
+      return data.keys().hasAll([
+        'activePeriod', 'roundEndTimeMs', 'roundDurationSec', 'isRunning',
+        'nextNum', 'nextSize', 'nextColorText', 'updatedAt', 'updatedByUid'
+      ]) &&
+      data.keys().hasOnly([
+        'activePeriod', 'roundEndTimeMs', 'roundDurationSec', 'isRunning',
+        'nextNum', 'nextSize', 'nextColorText', 'updatedAt', 'updatedByUid'
+      ]) &&
+      (data.activePeriod is int || data.activePeriod is float) &&
+      data.activePeriod >= 0 &&
+      (data.roundEndTimeMs is int || data.roundEndTimeMs is float) &&
+      data.roundEndTimeMs >= 0 &&
+      (data.roundDurationSec is int || data.roundDurationSec is float) &&
+      data.roundDurationSec >= 10 &&
+      data.roundDurationSec <= 300 &&
+      data.isRunning is bool &&
+      data.nextNum is int &&
+      data.nextNum >= 0 &&
+      data.nextNum <= 9 &&
+      data.nextSize in ['BIG', 'SMALL'] &&
+      data.nextColorText in ['Red', 'Green', 'Red+Violet', 'Green+Violet'] &&
+      data.updatedAt is timestamp &&
+      data.updatedAt == request.time &&
+      data.updatedByUid is string &&
+      data.updatedByUid == request.auth.uid &&
+      data.updatedByUid.size() <= 128;
+    }
+
+    function isValidAdminOverrideShape(data) {
+      return data.keys().hasAll([
+        'forcedSize', 'forcedNumber', 'activeModeLabel', 'updatedAt', 'updatedByUid'
+      ]) &&
+      data.keys().hasOnly([
+        'forcedSize', 'forcedNumber', 'activeModeLabel', 'updatedAt', 'updatedByUid'
+      ]) &&
+      data.forcedSize in ['AUTO', 'BIG', 'SMALL'] &&
+      data.forcedNumber is string &&
+      data.forcedNumber.size() >= 1 &&
+      data.forcedNumber.size() <= 5 &&
+      data.forcedNumber in ['ANY', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'] &&
+      data.activeModeLabel is string &&
+      data.activeModeLabel.size() >= 1 &&
+      data.activeModeLabel.size() <= 24 &&
+      data.updatedAt is timestamp &&
+      data.updatedAt == request.time &&
+      data.updatedByUid is string &&
+      data.updatedByUid == request.auth.uid &&
+      data.updatedByUid.size() <= 128;
+    }
+
+    function isValidRoundShape(data) {
+      return data.keys().hasAll([
+        'period', 'number', 'size', 'colorText', 'modeLabel', 'isPublished', 'createdAt', 'createdByUid'
+      ]) &&
+      data.keys().hasOnly([
+        'period', 'number', 'size', 'colorText', 'modeLabel', 'isPublished', 'createdAt', 'createdByUid'
+      ]) &&
+      (data.period is int || data.period is float) &&
+      data.period >= 0 &&
+      data.number is int &&
+      data.number >= 0 &&
+      data.number <= 9 &&
+      data.size in ['BIG', 'SMALL'] &&
+      data.colorText in ['Red', 'Green', 'Red+Violet', 'Green+Violet'] &&
+      data.modeLabel is string &&
+      data.modeLabel.size() >= 1 &&
+      data.modeLabel.size() <= 24 &&
+      data.isPublished is bool &&
+      data.createdAt is timestamp &&
+      data.createdAt == request.time &&
+      data.createdByUid is string &&
+      data.createdByUid == request.auth.uid &&
+      data.createdByUid.size() <= 128;
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /admins/{uid} {
+      allow get: if isAdmin() && isValidId(uid);
+      allow list: if isAdmin() && resource.data.uid is string;
+      allow create: if isAdmin() &&
+        isValidId(uid) &&
+        incoming().keys().hasAll(['uid', 'email', 'createdAt']) &&
+        incoming().keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        incoming().uid == uid &&
+        incoming().email is string &&
+        incoming().email.size() >= 3 &&
+        incoming().email.size() <= 200 &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /accessKeys/{keyId} {
+      // Exact-ID key lookup only (no list queries allowed for non-admins)
+      allow get: if isValidId(keyId);
+      allow list: if isAdmin() && resource.data.keyCode >= '';
+      allow create: if isAdmin() &&
+        isValidId(keyId) &&
+        isValidAccessKeyShape(incoming(), keyId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().createdByUid == request.auth.uid;
+      allow update: if isAdmin() &&
+        isValidId(keyId) &&
+        isValidAccessKeyShape(incoming(), keyId) &&
+        incoming().keyCode == existing().keyCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['label', 'expiresAtMs', 'durationLabel', 'active', 'updatedAt'])
+        );
+      allow delete: if isAdmin() && isValidId(keyId);
+    }
+
+    match /liveState/{stateId} {
+      allow get: if isValidId(stateId) && stateId == 'current';
+      allow list: if isAdmin() && resource.data.activePeriod is int;
+      allow create, update: if isAdmin() &&
+        isValidId(stateId) &&
+        stateId == 'current' &&
+        isValidLiveStateShape(incoming());
+      allow delete: if false;
+    }
+
+    match /adminConfig/{configId} {
+      allow get: if isAdmin() && isValidId(configId) && configId == 'override';
+      allow list: if isAdmin() && resource.data.forcedSize is string;
+      allow create, update: if isAdmin() &&
+        isValidId(configId) &&
+        configId == 'override' &&
+        isValidAdminOverrideShape(incoming());
+      allow delete: if false;
+    }
+
+    match /rounds/{roundId} {
+      allow get: if isValidId(roundId);
+      allow list: if resource.data.period >= 0;
+      allow create: if isAdmin() &&
+        isValidId(roundId) &&
+        isValidRoundShape(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(roundId);
+    }
+  }
+}
